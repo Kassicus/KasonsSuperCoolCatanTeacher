@@ -24,7 +24,9 @@ If port 4600 is taken, start it on another one: `PORT=4601 npm start`.
 - Five and six players use a larger board and the extra build phase after each turn.
 - **Show best move** marks the recommended play on the board, lists the reasons, and offers "Play it for me".
 - **Move review** comments on your builds and placements after you make them. Turn it off in Settings.
+- **My plan** tells the coach what you are going for: the Great Road, towns, new villages or charters. Its best move, its move reviews and its comments on trade offers then work towards that plan, and a line under the picker shows what it is aiming for and which cards that still needs. A move that wins the game on the spot still comes first. "Coach decides" returns to whatever looks strongest each turn.
 - **Nothing happens to you unseen.** When a bot's move changes your cards, blocks one of your tiles or takes an award from you, the game stops and shows what happened and your hand, until you press Continue. Settings can limit this to losses, or turn it off.
+- **Step by step.** Set the bot speed to "Step by step" in Settings and the game stops after every bot turn, lists what that bot did, and waits for you to press Next (or Enter).
 - **Charters in your hand** are labelled with whether they can be played now ("Play", "next turn", "on your turn"), and the play dialog explains the one-charter-per-turn rule before you commit.
 - **Counter-offers.** When a bot offers a swap you can accept, decline or answer with your own swap, even if you don't hold the cards it asked for. The coach comments on the offer and on your counter.
 - The **Odds** tab shows how often each number comes up, everyone's income, and what is left in the bank. The **Log** tab lists every move.

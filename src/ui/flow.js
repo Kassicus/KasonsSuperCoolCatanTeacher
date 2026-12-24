@@ -53,8 +53,10 @@ let batch = null; // log lines written by the action being recorded
 function line(parts, extra = {}) {
   const g = ui.game;
   const entry = { html: partsToHtml(g, parts), text: partsToText(g, parts), ...extra };
+  const mine = parts.some((x) => typeof x !== 'string' && open(x.p));
   ui.log.push(entry);
-  if (batch) batch.push({ html: entry.html, mine: parts.some((x) => typeof x !== 'string' && open(x.p)) });
+  if (batch) batch.push({ html: entry.html, mine });
+  ui.recap.lines.push({ html: entry.html, mine });
 }
 
 // The headline of the last action: what happened, and what it meant for the person playing.
@@ -65,6 +67,45 @@ function summarise(lines) {
   if (own) out.push(own);
   else if (lines[1]) out.push(lines[1]);
   ui.last = out.map((l) => l.html);
+}
+
+// ---------------------------------------------------------------- stepping
+//
+// In step mode the bots stop at the end of every turn and wait for the person
+// to press Next. `ui.recap` follows the turn in progress: what has been
+// written to the log since the person last touched the game, and whether a bot
+// wrote any of it. A "turn" here is one placement during setup, or one turn of
+// play including its extra build phase.
+
+const newRecap = (key = null, owner = null) => ({ key, owner, lines: [], fresh: false });
+const turnKey = (g) => (g.phase === 'setup' ? `s${g.setup.index}` : g.phase === 'over' ? 'over' : `t${g.turn.n}`);
+const turnOwner = (g) => (g.phase === 'setup' ? g.setup.order[g.setup.index] : g.phase === 'over' ? null : g.turn.player);
+const stepping = () => ui.settings.speed === 'step';
+
+function turnOf(g, p) {
+  const P = g.players[p];
+  if (P.kind === 'human' && g.players.filter((O) => O.kind === 'human').length === 1) return 'your turn';
+  return `${P.name}'s turn`;
+}
+
+// Show what the turn that just ended did, and wait for Next.
+function waitForNext() {
+  const g = ui.game;
+  const done = ui.recap;
+  const title = turnOf(g, done.owner);
+  return new Promise((resolve) => {
+    ui.step = {
+      title: isHuman(done.owner) ? `After ${title}` : title,
+      lines: done.lines,
+      nextLabel: `Next: ${turnOf(g, currentActor(g))}`,
+      go: () => {
+        ui.step = null;
+        ui.render();
+        resolve();
+      },
+    };
+    ui.render();
+  });
 }
 
 // ---------------------------------------------------------------- notices
@@ -292,6 +333,7 @@ function settle() {
 export function act(action) {
   const g = ui.game;
   if (!g || g.phase === 'over') return false;
+  if (ui.step) return false; // the table is waiting for Next
   const p = currentActor(g);
   if (!isHuman(p)) {
     toast(`Wait for ${g.players[p].name} to finish.`);
@@ -300,6 +342,9 @@ export function act(action) {
   const before = ui.settings.review ? cloneState(g) : null;
   const events = dispatch(action);
   if (!events) return false;
+  // the person has seen everything up to their own move
+  ui.recap.lines = [];
+  ui.recap.fresh = false;
   if (before) {
     let note = null;
     try {
@@ -341,7 +386,7 @@ function chooseBotAction(g) {
 
 function pause(action) {
   const base = SPEEDS[ui.settings.speed] || SPEEDS.normal;
-  if (action.type === 'pass') return 80;
+  if (action.type === 'pass') return Math.min(80, base); // a pass shows nothing, so it never needs long
   if (action.type === 'end') return base * 0.45;
   if (action.type === 'discard' || action.type === 'steal') return base * 0.6;
   return base;
@@ -451,6 +496,15 @@ export async function pump() {
         continue;
       }
       if (g.phase === 'over') break;
+      const key = turnKey(g);
+      if (key !== ui.recap.key) {
+        // a turn has ended: in step mode, stop here if a bot did anything the person has not clicked past
+        if (stepping() && ui.recap.fresh && ui.recap.key !== null) {
+          await waitForNext();
+          if (mine !== token) break;
+        }
+        ui.recap = newRecap(key, turnOwner(g));
+      }
       const p = currentActor(g);
       if (isHuman(p)) {
         // nothing affordable in the extra build phase: pass without asking
@@ -468,6 +522,7 @@ export async function pump() {
       const action = chooseBotAction(g);
       await sleep(pause(action));
       if (mine !== token) break;
+      const written = ui.recap.lines.length;
       if (action.type === 'offer') {
         await botOffer(p, action, mine);
         if (mine !== token) break;
@@ -475,6 +530,7 @@ export async function pump() {
         toast('A bot got stuck. Start a new game to carry on.');
         break;
       }
+      if (ui.recap.lines.length > written) ui.recap.fresh = true;
       settle();
     }
   } finally {
@@ -577,6 +633,8 @@ function reset() {
   ui.last = [];
   ui.refused = { key: null, sigs: [] };
   ui.notices = [];
+  ui.step = null;
+  ui.recap = newRecap();
   ui.busy = false;
   ui.coach.unread = false;
   asked = { key: null, answers: {} };

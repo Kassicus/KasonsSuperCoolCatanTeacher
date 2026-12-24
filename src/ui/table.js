@@ -187,6 +187,7 @@ function mainButtons() {
   const p = ui.viewer;
   const stage = stageOf(g);
   if (g.phase === 'over') return '<button class="btn" data-act="over">See the result</button><button class="btn primary" data-act="quit">New game</button>';
+  if (ui.step) return `<button class="btn primary big" data-act="step-next">${escapeHtml(ui.step.nextLabel)}</button>`;
   if (currentActor(g) !== p || !isHuman(p) || ui.busy) return '';
   if (ui.mode) return '<button class="btn" data-act="mode" data-m="">Cancel</button>';
   if (stage === 'preroll') return '<button class="btn primary big" data-act="roll">Roll dice</button>';
@@ -196,8 +197,21 @@ function mainButtons() {
   return '';
 }
 
+// Step mode, between turns: what the turn that just ended did. The Next button comes from mainButtons.
+function stepHtml() {
+  const s = ui.step;
+  const items = s.lines.map((l) => `<li${l.mine ? ' class="mine"' : ''}>${l.html}</li>`).join('');
+  return `
+    <div class="status-main step">
+      <h2>${escapeHtml(s.title)}</h2>
+      <ol class="recap" tabindex="0" aria-label="What happened">${items}</ol>
+    </div>
+    <div class="status-actions">${mainButtons()}</div>`;
+}
+
 function statusHtml() {
   const g = ui.game;
+  if (ui.step && g.phase !== 'over') return stepHtml();
   const s = statusText();
   const dice =
     g.phase !== 'setup' && g.turn && g.turn.dice
@@ -219,7 +233,7 @@ function boardView() {
   const g = ui.game;
   const view = { picks: ui.picks, paying: ui.flash.paying, fresh: ui.flash.fresh, showValues: ui.peek };
   const a = currentActor(g);
-  if (!isHuman(a) || ui.dialog) return view;
+  if (!isHuman(a) || ui.dialog || ui.step) return view;
   switch (stageOf(g)) {
     case 'setup-village':
       view.vertices = setupVillageSpots(g);
@@ -318,7 +332,7 @@ function trayHtml() {
   const p = ui.viewer;
   const P = g.players[p];
   const stage = stageOf(g);
-  const mine = currentActor(g) === p && isHuman(p) && !ui.busy;
+  const mine = currentActor(g) === p && isHuman(p) && !ui.busy && !ui.step;
   const stageOk = stage === 'main' || stage === 'extra';
   const spots = buildSpots(g, p);
   const gain = ui.flash.gain && ui.flash.gain[p];

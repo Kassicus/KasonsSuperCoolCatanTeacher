@@ -5,7 +5,7 @@ const SETTINGS_KEY = 'sixfold.settings.v1';
 const SETUP_KEY = 'sixfold.setup.v1';
 
 const DEFAULT_SETTINGS = {
-  speed: 'normal', // how fast bots move: slow | normal | fast
+  speed: 'normal', // how fast bots move: step (wait for Next after every bot turn) | slow | normal | fast
   review: true, // comment on the player's own moves
   values: true, // show pip totals on spots while choosing where to build
   alerts: 'all', // stop the game when a bot's move affects a person: all | losses | off
@@ -46,6 +46,8 @@ export const ui = {
   last: [], // what the most recent action did, as HTML lines
   refused: { key: null, sigs: [] }, // swaps the table turned down this turn
   notices: [], // things that happened to a person's seat and have not been shown yet
+  recap: { key: null, owner: null, lines: [], fresh: false }, // the turn in progress, for step mode (see flow.js)
+  step: null, // set while the table waits for Next: { title, lines, nextLabel, go }
   overShown: false,
   coach: { messages: [], unread: false },
   settings: { ...DEFAULT_SETTINGS, ...(read(SETTINGS_KEY) || {}) },
@@ -85,4 +87,6 @@ export function clearSave() {
   }
 }
 
-export const SPEEDS = { slow: 1200, normal: 700, fast: 260 };
+// Milliseconds a bot takes over a move. In step mode the person sets the pace
+// between turns, so the moves inside a turn only need to be easy to follow.
+export const SPEEDS = { step: 900, slow: 1200, normal: 700, fast: 260 };

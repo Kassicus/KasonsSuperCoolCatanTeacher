@@ -2,9 +2,9 @@
 // the player's own moves. Everything here is worked out in the page.
 
 import { currentActor } from '../engine/game.js';
-import { advise, adviceText } from '../coach/advisor.js';
+import { advise, adviceText, planBrief, aimOf, PLANS } from '../coach/advisor.js';
 import { escapeHtml } from './text.js';
-import { ui } from './store.js';
+import { ui, saveGame } from './store.js';
 
 function push(msg) {
   ui.coach.messages.push(msg);
@@ -58,6 +58,26 @@ export function showBestMove() {
   ui.render();
 }
 
+// The person says what they are going for (or 'auto' to leave it to the coach).
+// The plan is kept on their seat, so it is saved with the game and every piece
+// of advice for that seat follows it.
+export function setPlan(plan, seat = coachedSeat()) {
+  const g = ui.game;
+  if (!g || !g.players[seat] || g.players[seat].kind !== 'human') return false;
+  if (plan !== 'auto' && !PLANS[plan]) return false;
+  const next = plan === 'auto' ? null : plan;
+  if ((g.players[seat].plan || null) === next) return true; // already the plan
+  g.players[seat].plan = next;
+  push({ who: 'coach', tag: 'Plan', lines: planBrief(g, seat) });
+  ui.advice = null; // advice given under the old plan no longer stands
+  ui.picks = [];
+  ui.tab = 'coach';
+  ui.coach.unread = false;
+  saveGame();
+  ui.render();
+  return true;
+}
+
 // The advisor's suggestion, while it still applies to the position on screen.
 export function currentAdvice() {
   return ui.advice && ui.advice.at === ui.moves ? ui.advice.action : null;
@@ -79,8 +99,41 @@ export function coachListHtml() {
   return ui.coach.messages.map(messageHtml).join('');
 }
 
-export function coachFootHtml() {
+const PLAN_TIPS = {
+  auto: 'The coach recommends whatever looks strongest each turn.',
+  roads: 'Longest chain of roads, 2 points. Runs on timber and clay.',
+  towns: 'Upgrade villages for a point each and double income. Runs on grain and stone.',
+  villages: 'Spread to new spots for points and income. Runs on timber, clay, wool and grain.',
+  charters: 'Buy charters and play Watch cards for Strongest Watch. Runs on wool, grain and stone.',
+};
+
+// The plan picker, and what the coach is steering towards right now.
+function planHtml() {
+  const g = ui.game;
+  const seat = coachedSeat();
+  const P = g.players[seat];
+  if (!P || P.kind !== 'human' || g.phase === 'over') return '';
+  const aim = aimOf(g, seat);
+  const current = aim.plan || 'auto';
+  const pills = [['auto', 'Coach decides'], ...Object.keys(PLANS).map((k) => [k, PLANS[k].label])]
+    .map(([k, label]) => `<button data-act="plan" data-plan="${k}" aria-pressed="${current === k}" title="${escapeHtml(PLAN_TIPS[k])}">${label}</button>`)
+    .join('');
+  let now = '';
+  if (aim.goal) {
+    const target = `${aim.title}${aim.needs ? `. Still needs ${aim.needs}.` : '. You can afford it.'}`;
+    now = aim.stuck ? `${aim.stuck} Meanwhile: ${target}` : `Aiming for ${target}`;
+  }
+  const many = g.players.filter((O) => O.kind === 'human').length > 1;
   return `
+    <div class="plan">
+      <span class="plan-label">${many ? `${escapeHtml(P.name)}'s plan` : 'My plan'}</span>
+      <div class="plan-pills" role="group" aria-label="Plan">${pills}</div>
+      ${now ? `<p class="plan-aim">${escapeHtml(now)}</p>` : ''}
+    </div>`;
+}
+
+export function coachFootHtml() {
+  return `${planHtml()}
     <div class="coach-buttons">
       <button class="btn coach-btn" data-act="best">Show best move</button>
       ${currentAdvice() ? '<button class="btn" data-act="do-advice">Play it for me</button>' : ''}

@@ -700,6 +700,39 @@ button.seat:hover {
   gap: 8px;
 }
 
+/* step mode: the turn that just ended, and the Next button */
+.status-main.step h2 {
+  font-size: 17px;
+}
+
+.recap {
+  display: grid;
+  gap: 1px;
+  max-height: calc(11.2em + 8px); /* eight lines and the gaps between them; a longer turn scrolls */
+  margin-top: 4px;
+  padding-right: 8px;
+  overflow-y: auto;
+  list-style: none;
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: var(--ink-2);
+  /* a shadow at whichever end has more lines to scroll to */
+  background:
+    linear-gradient(var(--paper) 40%, transparent) top / 100% 20px no-repeat local,
+    linear-gradient(transparent, var(--paper) 60%) bottom / 100% 20px no-repeat local,
+    radial-gradient(farthest-side at 50% 0, rgba(22, 38, 43, 0.28), transparent) top / 100% 7px no-repeat scroll,
+    radial-gradient(farthest-side at 50% 100%, rgba(22, 38, 43, 0.28), transparent) bottom / 100% 7px no-repeat scroll;
+}
+
+.recap li.mine {
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.recap:focus-visible {
+  outline-offset: 2px;
+}
+
 .status-actions .btn {
   padding: 11px 18px;
   font-size: 15.5px;
@@ -1467,6 +1500,51 @@ button.seat:hover {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+/* the plan the player has set for the coach */
+.plan {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.plan-label {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink-2);
+}
+
+.plan-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.plan-pills button {
+  padding: 5px 11px;
+  border: 1.5px solid var(--line);
+  border-radius: 999px;
+  background: var(--white);
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.2;
+}
+
+.plan-pills button:hover {
+  border-color: var(--coach);
+}
+
+.plan-pills button[aria-pressed='true'] {
+  border-color: var(--coach);
+  background: var(--coach);
+  color: #fff;
+}
+
+.plan-aim {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--ink-2);
 }
 
 /* log */

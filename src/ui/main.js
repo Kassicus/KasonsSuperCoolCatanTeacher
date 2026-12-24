@@ -8,7 +8,7 @@ import { initSetup, renderSetup, setupAct, setupChange, setupConfig } from './se
 import { renderTable, setHtml } from './table.js';
 import { dialogHtml, dialogAct, playAdvice } from './dialogs.js';
 import { act, startGame, resumeGame, leaveGame } from './flow.js';
-import { showBestMove } from './coachpanel.js';
+import { showBestMove, setPlan } from './coachpanel.js';
 
 const app = document.getElementById('app');
 const dialogEl = document.getElementById('dialog');
@@ -16,6 +16,7 @@ const toastEl = document.getElementById('toast');
 document.getElementById('defs').innerHTML = patternDefs();
 
 let shownDialog = null;
+let shownStep = null;
 
 function render() {
   if (ui.screen === 'setup') {
@@ -40,6 +41,13 @@ function render() {
       box.classList.add('opening'); // animate only when a dialog first appears, not on each update
       (box.querySelector('[data-autofocus]') || box).focus({ preventScroll: true });
     }
+  }
+
+  // step mode: when the table stops between turns, Next takes the focus so Enter or Space moves on
+  if (ui.step !== shownStep) {
+    shownStep = ui.step;
+    const next = ui.step && !ui.dialog ? app.querySelector('[data-act="step-next"]') : null;
+    if (next) next.focus({ preventScroll: true });
   }
 
   setHtml(toastEl, ui.toast ? `<div class="toast" role="status">${escapeHtml(ui.toast)}</div>` : '');
@@ -107,6 +115,12 @@ function tableAct(name, data) {
       ui.picks = [];
       ui.render();
       break;
+    case 'step-next':
+      if (ui.step) ui.step.go();
+      break;
+    case 'plan':
+      setPlan(data.plan);
+      break;
     case 'quit':
       initSetup();
       leaveGame();
@@ -148,6 +162,13 @@ document.addEventListener('keydown', (e) => {
       e.preventDefault();
       handle(el);
     }
+    return;
+  }
+  // step mode: Enter or Space moves on, unless the key belongs to a control that has the focus
+  if ((e.key === 'Enter' || e.key === ' ') && ui.step && !ui.dialog && ui.screen === 'table') {
+    if (t instanceof Element && t.closest('button,a,input,select,textarea,summary')) return;
+    e.preventDefault();
+    if (!e.repeat) ui.step.go();
     return;
   }
   if (e.key === 'Escape') {

@@ -23,6 +23,7 @@ import {
   buildSpots,
   tradeRatio,
   publicPoints,
+  totalPoints,
   roadLength,
   raidTargets,
   playableCharters,
@@ -113,6 +114,22 @@ export function progress(state) {
   return clamp((lead - 2) / (state.target - 2), 0, 1);
 }
 
+// ---------------------------------------------------------------- a plan chosen by the player
+//
+// A person can tell the coach what they are going for. The plan is kept on
+// their seat (`player.plan`). Bots never have one, so nothing here changes how
+// a seat without a plan is judged.
+
+// the kinds of goal (see rankGoals) that belong to each plan
+export const PLAN_KINDS = { roads: ['road-award'], towns: ['town'], villages: ['village', 'expand'], charters: ['charter'] };
+// the cards each plan runs on
+export const PLAN_RES = { roads: ['timber', 'clay'], towns: ['grain', 'stone'], villages: ['timber', 'clay', 'wool', 'grain'], charters: ['wool', 'grain', 'stone'] };
+
+export function planOf(state, p) {
+  const P = state.players[p];
+  return P && P.plan && PLAN_KINDS[P.plan] ? P.plan : null;
+}
+
 // ---------------------------------------------------------------- spots
 
 // How good is this spot for a village belonging to player p (p = -1: nobody yet)?
@@ -154,6 +171,10 @@ export function scoreSpot(state, p, v, { setup = false, simple = false } = {}) {
     }
     parts.growth = 0.12 * best;
   }
+
+  // a spot that produces what the player's plan runs on is worth more to them
+  const plan = p >= 0 ? planOf(state, p) : null;
+  if (plan) parts.plan = 0.3 * PLAN_RES[plan].reduce((s, r) => s + info.byRes[r] * weight[r], 0);
 
   const score = Object.values(parts).reduce((a, b) => a + b, 0);
   return { score, parts, info, fresh };
@@ -271,6 +292,19 @@ function reachableSpots(state, p, maxRoads) {
   return out;
 }
 
+// Put a road on edge e for player p, run fn, and take the road off again.
+function withRoad(state, p, e, fn) {
+  const P = state.players[p];
+  state.eOwner[e] = p;
+  P.roads.push(e);
+  const r = fn();
+  P.roads.pop();
+  state.eOwner[e] = null;
+  return r;
+}
+
+const legalRoads = (state, p) => state.board.edges.filter((E) => canPlaceRoad(state, p, E.id)).map((E) => E.id);
+
 // Could one or two more roads win (or win back) the Great Road?
 function roadAwardPush(state, p) {
   const P = state.players[p];
@@ -281,15 +315,8 @@ function roadAwardPush(state, p) {
   const targetLen = Math.max(ROAD_AWARD_MIN, aw.holder === null ? ROAD_AWARD_MIN : aw.length + 1);
   const cur = state.roadLen[p] ?? roadLength(state, p);
   if (cur + 2 < targetLen) return null;
-  const tryEdge = (e, fn) => {
-    state.eOwner[e] = p;
-    P.roads.push(e);
-    const r = fn();
-    P.roads.pop();
-    state.eOwner[e] = null;
-    return r;
-  };
-  const legal = () => state.board.edges.filter((E) => canPlaceRoad(state, p, E.id)).map((E) => E.id);
+  const tryEdge = (e, fn) => withRoad(state, p, e, fn);
+  const legal = () => legalRoads(state, p);
   const first = legal();
   let best = null;
   for (const e1 of first) {
@@ -312,9 +339,52 @@ function roadAwardPush(state, p) {
   return best;
 }
 
+// For a player whose plan is the Great Road: the road that does most for their
+// longest chain, looking two roads ahead, however far off the award is. Null
+// when no road within reach lengthens the chain, when the pieces would run out
+// first, or when they hold the award and nobody is close.
+function roadPlanPush(state, p) {
+  const P = state.players[p];
+  const aw = state.awards.road;
+  const left = PIECES.road - P.roads.length;
+  if (left <= 0) return null;
+  const cur = state.roadLen[p] ?? roadLength(state, p);
+  let targetLen;
+  let defend = false;
+  if (aw.holder === p) {
+    let rival = 0;
+    for (const O of state.players) if (O.id !== p) rival = Math.max(rival, state.roadLen[O.id] ?? roadLength(state, O.id));
+    if (rival < cur - 1) return null;
+    targetLen = cur + 1;
+    defend = true;
+  } else {
+    targetLen = Math.max(ROAD_AWARD_MIN, aw.holder === null ? ROAD_AWARD_MIN : aw.length + 1);
+  }
+  let best = null;
+  for (const e1 of legalRoads(state, p)) {
+    const len1 = withRoad(state, p, e1, () => roadLength(state, p));
+    let len2 = len1;
+    if (left >= 2) {
+      withRoad(state, p, e1, () => {
+        for (const e2 of legalRoads(state, p)) len2 = Math.max(len2, withRoad(state, p, e2, () => roadLength(state, p)));
+      });
+    }
+    if (len2 <= cur) continue; // this road leads nowhere useful
+    const key = len2 * 10 + len1;
+    if (!best || key > best.key) best = { key, edge: e1, len1 };
+  }
+  if (!best) return null;
+  const roads = Math.max(1, targetLen - cur) + (best.len1 > cur ? 0 : 1);
+  if (roads > left) return null;
+  return { roads, path: [best.edge], length: targetLen, defend };
+}
+
 // Every sensible thing this player could be working towards, best first.
+// A player who has set a plan gets that plan's goals first (marked `planned`),
+// behind only a build that would win the game outright (marked `wins`).
 export function rankGoals(state, p, { simple = false } = {}) {
   const P = state.players[p];
+  const plan = simple ? null : planOf(state, p);
   const g = progress(state);
   const pointValue = 7 + 9 * g;
   const pipValue = 1.15 - 0.75 * g;
@@ -369,9 +439,9 @@ export function rankGoals(state, p, { simple = false } = {}) {
   }
 
   if (!simple) {
-    const push = roadAwardPush(state, p);
+    const push = roadAwardPush(state, p) || (plan === 'roads' ? roadPlanPush(state, p) : null);
     if (push) {
-      goals.push({
+      const goal = {
         kind: 'road-award',
         roads: push.roads,
         path: push.path,
@@ -380,7 +450,9 @@ export function rankGoals(state, p, { simple = false } = {}) {
         nextCost: COST.road,
         gain: 2 * pointValue * (push.roads === 1 ? 0.85 : 0.7),
         step: { type: 'road', edge: push.path[0] },
-      });
+      };
+      if (push.defend) goal.defend = true;
+      goals.push(goal);
     }
   }
 
@@ -390,7 +462,21 @@ export function rankGoals(state, p, { simple = false } = {}) {
     goal.ready = canAfford(P.hand, goal.nextCost);
     goal.missing = missingFor(P.hand, goal.cost);
   }
-  goals.sort((a, b) => b.score - a.score);
+  if (!plan) {
+    goals.sort((a, b) => b.score - a.score);
+    return goals;
+  }
+
+  const kinds = PLAN_KINDS[plan];
+  const myTurn = state.phase === 'play' && state.turn.player === p && state.turn.stage !== 'extra';
+  const points = totalPoints(state, p);
+  for (const goal of goals) {
+    goal.planned = kinds.includes(goal.kind);
+    const worth = goal.kind === 'town' || goal.kind === 'village' ? 1 : goal.kind === 'road-award' && goal.roads === 1 && !goal.defend ? 2 : 0;
+    if (myTurn && goal.ready && worth > 0 && points + worth >= state.target) goal.wins = true;
+  }
+  const flag = (x) => (x ? 1 : 0);
+  goals.sort((a, b) => flag(b.wins) - flag(a.wins) || flag(b.planned) - flag(a.planned) || b.score - a.score);
   return goals;
 }
 

@@ -4,7 +4,7 @@
 import { RES, COST, PIPS, emptyHand, handSize } from '../engine/constants.js';
 import { currentActor, stageOf, publicPoints, totalPoints, landmarkCount, tradeRatio, playableCharters } from '../engine/game.js';
 import { heldByOthers, judgeOffer, suggestCounter, incomePerRoll } from '../ai/evaluate.js';
-import { advise } from '../coach/advisor.js';
+import { advise, aimOf, PLANS } from '../coach/advisor.js';
 import { swatch, pieceIcon } from './boardview.js';
 import { RES_NAME, RES_TERRAIN, CHARTERS, BUILDS, GLOSSARY, colorHex, escapeHtml, cardsText, costText } from './text.js';
 import { ui, saveSettings } from './store.js';
@@ -205,6 +205,15 @@ function charterHtml(d) {
 
 const has = (hand, cards) => RES.every((r) => (cards[r] || 0) <= hand[r]);
 
+// What the coach weighs a swap against, in words: the plan the player set, or
+// else the build it would go for next. `needs` says which cards that is short of.
+function aimWords(seat) {
+  const aim = aimOf(ui.game, seat);
+  if (!aim.goal) return { what: 'your next build', needs: '' };
+  const what = aim.planned ? `your plan (${PLANS[aim.plan].name})` : `your next build (${aim.short})`;
+  return { what, needs: aim.needs ? ` It still needs ${aim.needs}.` : ' You already hold the cards for it.' };
+}
+
 function offerHtml(d) {
   const g = ui.game;
   const F = g.players[d.from];
@@ -215,17 +224,18 @@ function offerHtml(d) {
   const leader = publicPoints(g, d.from) >= g.target - 2;
   let hint = '';
   if (ui.settings.review) {
+    const { what, needs } = aimWords(d.to);
     if (leader) hint = `${F.name} is close to winning. Helping the leader is rarely right, even for a card you want.`;
     else if (!can) {
       const idea = suggestCounter(g, d.to, { give: d.give, get: d.get });
       hint = idea
-        ? `You can't accept this as it stands, but the ${Object.keys(idea.get)[0]} would help your plan. Counter with a card you can spare.`
-        : "Nothing on offer helps your current plan, so there is no need to counter.";
+        ? `You can't accept this as it stands, but the ${Object.keys(idea.get)[0]} would help ${what}. Counter with a card you can spare.`
+        : `Nothing on offer helps ${what}.${needs} No need to counter.`;
     } else {
       const verdict = judgeOffer(g, d.to, { from: d.from, give: d.give, get: d.get }, { careful: true });
       hint = verdict.accept
-        ? 'This gets you a card your current plan needs for one it does not. Worth taking.'
-        : 'This costs your current plan more than it gains. Say no, or counter with something better for you.';
+        ? `Worth taking: it moves ${what} forward, for a card that can be spared.`
+        : `This costs ${what} more than it gains.${needs} Say no, or counter with something better for you.`;
     }
   }
   const body = `
@@ -256,14 +266,15 @@ function counterHtml(d, F, T) {
 
   let hint = '';
   if (ui.settings.review) {
+    const { what, needs } = aimWords(d.to);
     const idea = suggestCounter(g, d.to, { give: d.give, get: d.get });
     if (giving && getting) {
       const verdict = judgeOffer(g, d.to, { from: d.from, give: c.get, get: c.give }, { careful: false });
-      hint = verdict.accept ? 'This swap moves your current plan forward.' : 'This swap costs your current plan more than it gains.';
+      hint = verdict.accept ? `This swap moves ${what} forward.` : `This swap costs ${what} more than it gains.${needs}`;
     } else if (idea) {
-      hint = `Try ${cardsText(idea.give)} for ${cardsText(idea.get)}: your plan needs the ${Object.keys(idea.get)[0]} and can spare the ${Object.keys(idea.give)[0]}.`;
+      hint = `Try ${cardsText(idea.give)} for ${cardsText(idea.get)}: ${what} needs the ${Object.keys(idea.get)[0]} and can spare the ${Object.keys(idea.give)[0]}.`;
     } else {
-      hint = 'Nothing on offer helps your current plan, so declining is fine too.';
+      hint = `Nothing on offer helps ${what}.${needs} Declining is fine too.`;
     }
   }
 
@@ -389,6 +400,14 @@ function helpHtml() {
         </ul>
       </section>
       <section>
+        <h3>Following the bots</h3>
+        <p>To watch every turn at your own pace, open Settings and set the bot speed to "Step by step". The game then stops after each bot's turn, lists what that bot did, and waits until you press Next (or Enter).</p>
+      </section>
+      <section>
+        <h3>Telling the coach your plan</h3>
+        <p>Under the coach's messages, "My plan" sets what you are going for: the Great Road, towns, new villages or charters. The coach's best move, its reviews of your moves and its comments on trade offers then all work towards that plan, and the line beneath shows what it is aiming for and which cards that still needs. A move that wins the game on the spot always comes first. "Coach decides" goes back to whatever looks strongest each turn.</p>
+      </section>
+      <section>
         <h3>If you know the tabletop game</h3>
         <p>Sixfold is its own game, but it plays like the classic hex-and-dice settlement games, so what you practise here carries over. The names map like this:</p>
         <table class="glossary"><thead><tr><th scope="col">In Sixfold</th><th scope="col">At the table</th></tr></thead><tbody>${glossary}</tbody></table>
@@ -407,7 +426,12 @@ function settingsHtml() {
       .join('')}</div>`;
   const body = `
     <div class="settings">
-      <div class="field"><span class="field-label">Bot speed</span>${seg('speed', [['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']])}</div>
+      <div class="field"><span class="field-label">Bot speed</span>${seg('speed', [['step', 'Step by step'], ['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']])}</div>
+      <p class="note">${
+        s.speed === 'step'
+          ? 'Step by step: the game stops after every bot turn, lists what that bot did, and waits for you to press Next (or Enter).'
+          : 'Choose "Step by step" to stop after every bot turn and move on only when you press Next.'
+      }</p>
       <div class="field"><span class="field-label">Pause when a bot's move affects me</span>${seg('alerts', [['all', 'Always'], ['losses', 'Losses only'], ['off', 'Never']])}</div>
       <p class="note">The game waits for you to press Continue when a bot's move changes your cards, blocks one of your tiles or takes an award from you. "Losses only" skips the pause when you simply collect cards.</p>
       <label class="check"><input type="checkbox" data-setting="review" ${s.review ? 'checked' : ''}> The coach comments on my moves and on offers I receive</label>
@@ -584,7 +608,7 @@ export function dialogAct(name, data) {
       if (!d || d.type !== 'offer') return true;
       const idea = suggestCounter(g, d.to, { give: d.give, get: d.get });
       if (idea) d.counter = { give: { ...emptyHand(), ...idea.give }, get: { ...emptyHand(), ...idea.get } };
-      else toast('The coach has no counter to suggest: nothing on offer helps your plan.');
+      else toast(`The coach has no counter to suggest: nothing on offer helps ${aimWords(d.to).what}.`);
       break;
     }
     case 'offer-send':
