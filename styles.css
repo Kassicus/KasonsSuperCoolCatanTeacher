@@ -476,13 +476,109 @@ svg.defs {
   min-height: 0;
 }
 
-.side {
+/* the right-hand column: the play-by-play takes two thirds, the coach, log and odds share the rest */
+.sidecol {
+  display: grid;
+  grid-template-rows: minmax(0, 2fr) minmax(240px, 1fr);
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.side,
+.feed {
   display: flex;
   flex-direction: column;
   min-height: 0;
   border-radius: var(--r);
   background: var(--paper);
   overflow: hidden;
+}
+
+/* ------------------------------------------------------------------ the play-by-play */
+
+.feed-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px 10px;
+  border-bottom: 1.5px solid var(--line);
+}
+
+.feed-head h2 {
+  font-size: 17px;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+}
+
+.feed-head .link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.feed-list {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  padding: 2px 14px 12px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.feed-list:focus-visible {
+  outline-offset: -3px;
+}
+
+.turn {
+  padding: 10px 0 11px;
+}
+
+.turn + .turn {
+  border-top: 1.5px solid var(--line);
+}
+
+.turn h3 {
+  margin-bottom: 4px;
+  padding-left: 9px;
+  border-left: 4px solid var(--c);
+  font-size: 14.5px;
+  font-weight: 750;
+  line-height: 1.25;
+}
+
+.turn ol {
+  display: grid;
+  gap: 2px;
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: var(--ink-2);
+}
+
+.turn li.mine {
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.feed-empty {
+  max-width: 36ch;
+  padding: 12px 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+
+.feed-paused {
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: var(--white);
+  box-shadow: inset 4px 0 0 var(--gold);
+  font-size: 13px;
+  font-weight: 650;
 }
 
 /* ------------------------------------------------------------------ seats */
@@ -621,7 +717,7 @@ button.seat:hover {
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 16px;
-  min-height: 70px;
+  min-height: 88px; /* a heading and two lines, so the board below does not shift as the text changes */
   padding: 10px 16px;
   border-radius: var(--r);
   background: var(--paper);
@@ -644,6 +740,12 @@ button.seat:hover {
 .status-main.waiting h2 {
   color: var(--ink-2);
   font-weight: 650;
+}
+
+.status-main.waiting p {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .dots::after {
@@ -698,44 +800,6 @@ button.seat:hover {
 .status-actions {
   display: flex;
   gap: 8px;
-}
-
-/* step mode: the turn that just ended, and the Next button */
-.status-main.step h2 {
-  font-size: 17px;
-}
-
-.recap {
-  display: grid;
-  gap: 1px;
-  max-height: calc(11.2em + 8px); /* eight lines and the gaps between them; a longer turn scrolls */
-  margin-top: 4px;
-  padding-right: 8px;
-  overflow-y: auto;
-  list-style: none;
-  font-size: 13.5px;
-  line-height: 1.4;
-  color: var(--ink-2);
-  /* a shadow at whichever end has more lines to scroll to */
-  background:
-    linear-gradient(var(--paper) 40%, transparent) top / 100% 20px no-repeat local,
-    linear-gradient(transparent, var(--paper) 60%) bottom / 100% 20px no-repeat local,
-    radial-gradient(farthest-side at 50% 0, rgba(22, 38, 43, 0.28), transparent) top / 100% 7px no-repeat scroll,
-    radial-gradient(farthest-side at 50% 100%, rgba(22, 38, 43, 0.28), transparent) bottom / 100% 7px no-repeat scroll;
-}
-
-.recap li.mine {
-  color: var(--ink);
-  font-weight: 650;
-}
-
-.recap:focus-visible {
-  outline-offset: 2px;
-}
-
-.status-actions .btn {
-  padding: 11px 18px;
-  font-size: 15.5px;
 }
 
 /* ------------------------------------------------------------------ the board */
@@ -1346,14 +1410,14 @@ button.seat:hover {
 .tabs {
   display: flex;
   gap: 2px;
-  padding: 8px 8px 0;
+  padding: 3px 8px 0;
   border-bottom: 1.5px solid var(--line);
 }
 
 .tabs button {
   position: relative;
   flex: 1;
-  padding: 9px 8px 10px;
+  padding: 7px 8px 7px;
   border: 0;
   border-bottom: 3px solid transparent;
   background: transparent;
@@ -1385,7 +1449,7 @@ button.seat:hover {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 14px;
+  padding: 11px 14px;
   scrollbar-width: thin;
 }
 
@@ -1445,6 +1509,16 @@ button.seat:hover {
   font-weight: 600;
 }
 
+.msg .msg-act {
+  margin: 6px 0 8px;
+  font-family: var(--ui);
+}
+
+.msg-act .btn {
+  padding: 6px 12px;
+  font-size: 14px;
+}
+
 .msg.note {
   padding: 9px 12px;
   border-radius: 10px;
@@ -1491,60 +1565,60 @@ button.seat:hover {
 .coach-foot {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px 12px;
+  gap: 5px;
+  padding: 7px 12px 9px;
   border-top: 1.5px solid var(--line);
 }
 
 .coach-buttons {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.coach-buttons .btn {
+  padding: 8px 11px;
+  font-size: 14px;
 }
 
 /* the plan the player has set for the coach */
 .plan {
   display: flex;
-  flex-direction: column;
+  flex: 1 1 120px;
+  align-items: center;
   gap: 6px;
+  min-width: 0;
 }
 
 .plan-label {
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 650;
   color: var(--ink-2);
+  white-space: nowrap;
 }
 
-.plan-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.plan-pills button {
-  padding: 5px 11px;
-  border: 1.5px solid var(--line);
-  border-radius: 999px;
+.plan-select {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 36px;
+  padding: 0 2px 0 7px;
+  border: 1.5px solid var(--ink);
+  border-radius: 10px;
   background: var(--white);
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 650;
-  line-height: 1.2;
-}
-
-.plan-pills button:hover {
-  border-color: var(--coach);
-}
-
-.plan-pills button[aria-pressed='true'] {
-  border-color: var(--coach);
-  background: var(--coach);
-  color: #fff;
 }
 
 .plan-aim {
+  display: -webkit-box;
+  overflow: hidden;
   font-size: 12.5px;
-  line-height: 1.4;
+  line-height: 1.35;
   color: var(--ink-2);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 
 /* log */
@@ -2148,7 +2222,7 @@ td.sum {
 
 @media (max-width: 1240px) {
   .table {
-    grid-template-columns: minmax(0, 1fr) 330px;
+    grid-template-columns: minmax(0, 1fr) 352px;
     grid-template-rows: auto auto minmax(0, 1fr);
   }
 
@@ -2202,7 +2276,7 @@ td.sum {
     grid-row: 3;
   }
 
-  .side {
+  .sidecol {
     grid-column: 2;
     grid-row: 2 / 4;
   }
@@ -2263,9 +2337,40 @@ td.sum {
     flex: 1 0 128px;
   }
 
-  .stage {
-    display: flex;
-    flex-direction: column;
+  /* one column: the play-by-play sits under the status strip, the coach at the foot */
+  .stage,
+  .sidecol {
+    display: contents;
+  }
+
+  .topbar {
+    order: 1;
+  }
+
+  .seats {
+    order: 2;
+  }
+
+  .status {
+    order: 3;
+  }
+
+  .feed {
+    order: 4;
+    flex: none;
+    height: 210px;
+  }
+
+  .board-wrap {
+    order: 5;
+  }
+
+  .tray {
+    order: 6;
+  }
+
+  .side {
+    order: 7;
   }
 
   .status {

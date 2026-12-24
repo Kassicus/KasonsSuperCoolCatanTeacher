@@ -46,8 +46,8 @@ export const ui = {
   last: [], // what the most recent action did, as HTML lines
   refused: { key: null, sigs: [] }, // swaps the table turned down this turn
   notices: [], // things that happened to a person's seat and have not been shown yet
-  recap: { key: null, owner: null, lines: [], fresh: false }, // the turn in progress, for step mode (see flow.js)
-  step: null, // set while the table waits for Next: { title, lines, nextLabel, go }
+  feed: { sections: [], key: null, owner: null, after: false, fresh: false }, // the play-by-play since the person's last turn (see flow.js)
+  step: null, // set while the table waits for Next: { title, done, lines, nextLabel, go }
   overShown: false,
   coach: { messages: [], unread: false },
   settings: { ...DEFAULT_SETTINGS, ...(read(SETTINGS_KEY) || {}) },
@@ -68,6 +68,7 @@ export function saveGame() {
   write(SAVE_KEY, {
     game: ui.game,
     log: ui.log.slice(-250),
+    feed: { sections: ui.feed.sections, key: ui.feed.key, owner: ui.feed.owner, after: ui.feed.after },
     viewer: ui.viewer,
     coach: ui.coach.messages.slice(-40),
   });

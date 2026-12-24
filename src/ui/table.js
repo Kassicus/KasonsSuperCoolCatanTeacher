@@ -16,7 +16,7 @@ import { incomeTable } from '../coach/advisor.js';
 import { renderBoard, swatch, pieceIcon } from './boardview.js';
 import { RES_NAME, RES_TERRAIN, TERRAIN_NAME, CHARTERS, BUILDS, LEVELS, colorHex, escapeHtml, costText } from './text.js';
 import { ui } from './store.js';
-import { isHuman } from './flow.js';
+import { isHuman, feedTitle } from './flow.js';
 import { coachListHtml, coachFootHtml } from './coachpanel.js';
 
 export const TABLE_SKELETON = `
@@ -28,11 +28,14 @@ export const TABLE_SKELETON = `
     <section class="board-wrap" id="board"></section>
     <section class="tray" id="tray" aria-label="Your hand and actions"></section>
   </main>
-  <aside class="side" id="side">
-    <nav class="tabs" id="tabs" role="tablist" aria-label="Side panel"></nav>
-    <div class="pane" id="pane"></div>
-    <div class="coach-foot" id="coachfoot"></div>
-  </aside>
+  <div class="sidecol">
+    <section class="feed" id="feed" aria-label="What happened since your last turn"></section>
+    <aside class="side" id="side">
+      <nav class="tabs" id="tabs" role="tablist" aria-label="Side panel"></nav>
+      <div class="pane" id="pane"></div>
+      <div class="coach-foot" id="coachfoot"></div>
+    </aside>
+  </div>
 </div>`;
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -123,6 +126,7 @@ function statusText() {
     const W = g.players[g.winner];
     return { title: `${W.name} won with ${totalPoints(g, g.winner)} points`, sub: 'The board stays up so you can look it over.' };
   }
+  if (ui.step) return { title: ui.step.done, sub: 'It is listed under "What happened". Press Next, or Enter, to carry on.' };
   const a = currentActor(g);
   const A = g.players[a];
   if (!isHuman(a)) {
@@ -137,7 +141,8 @@ function statusText() {
       main: 'is building and trading',
       extra: 'may build in the extra phase',
     }[stage];
-    return { title: `${A.name} ${doing}`, subHtml: ui.last.join(' '), waiting: true };
+    // one line only, so the strip keeps its height; the whole turn is in the play-by-play
+    return { title: `${A.name} ${doing}`, subHtml: ui.last[0] || '', waiting: true };
   }
   const many = g.players.filter((P) => P.kind === 'human').length > 1;
   const who = many ? `${A.name}: ` : '';
@@ -197,21 +202,8 @@ function mainButtons() {
   return '';
 }
 
-// Step mode, between turns: what the turn that just ended did. The Next button comes from mainButtons.
-function stepHtml() {
-  const s = ui.step;
-  const items = s.lines.map((l) => `<li${l.mine ? ' class="mine"' : ''}>${l.html}</li>`).join('');
-  return `
-    <div class="status-main step">
-      <h2>${escapeHtml(s.title)}</h2>
-      <ol class="recap" tabindex="0" aria-label="What happened">${items}</ol>
-    </div>
-    <div class="status-actions">${mainButtons()}</div>`;
-}
-
 function statusHtml() {
   const g = ui.game;
-  if (ui.step && g.phase !== 'over') return stepHtml();
   const s = statusText();
   const dice =
     g.phase !== 'setup' && g.turn && g.turn.dice
@@ -225,6 +217,33 @@ function statusHtml() {
     </div>
     ${dice}
     ${buttons ? `<div class="status-actions">${buttons}</div>` : ''}`;
+}
+
+// ---------------------------------------------------------------- the play-by-play
+
+const SPEED_NAME = { step: 'Step by step', slow: 'Slow', normal: 'Normal', fast: 'Fast' };
+
+function feedHtml() {
+  const g = ui.game;
+  const sections = ui.feed.sections.filter((s) => s.lines.length);
+  const turns = sections
+    .map((s, i) => {
+      const lines = s.lines.map((l) => `<li${l.mine ? ' class="mine"' : ''}>${l.html}</li>`).join('');
+      const P = g.players[s.owner];
+      return `<section class="turn${i === sections.length - 1 ? ' latest' : ''}"><h3 style="--c:${colorHex(P.color)}">${escapeHtml(feedTitle(g, s))}</h3><ol>${lines}</ol></section>`;
+    })
+    .join('');
+  const empty =
+    g.phase === 'over'
+      ? 'The game is over. Every move is in the Log.'
+      : 'Nothing since your last move. What the other players do is listed here as it happens, turn by turn.';
+  const paused = ui.step ? '<p class="feed-paused">Paused here. Press Next, or Enter, to carry on.</p>' : '';
+  return `
+    <header class="feed-head">
+      <h2>What happened</h2>
+      <button class="link" data-act="settings" title="Change how fast the bots play, or stop after every turn">Bot speed: ${SPEED_NAME[ui.settings.speed] || 'Normal'}</button>
+    </header>
+    <div class="feed-list" tabindex="0" role="log" aria-label="Moves since your last turn">${turns || `<p class="feed-empty">${empty}</p>`}${paused}</div>`;
 }
 
 // ---------------------------------------------------------------- board
@@ -465,7 +484,7 @@ export function setHtml(el, html) {
   el._html = html;
   el.innerHTML = html;
   if (key) {
-    for (const node of el.querySelectorAll('[data-act],[data-vertex],[data-edge],[data-hex]')) {
+    for (const node of el.querySelectorAll('[data-act],[data-vertex],[data-edge],[data-hex],[data-plan-select]')) {
       if (JSON.stringify(node.dataset) === key) {
         if (!node.disabled) node.focus({ preventScroll: true });
         break;
@@ -490,6 +509,12 @@ export function renderTable(root) {
   setHtml($('topbar'), topbarHtml());
   setHtml($('seats'), seatsHtml());
   setHtml($('status'), statusHtml());
+  if (setHtml($('feed'), feedHtml())) {
+    // keep the newest turn in view: its heading at the top if it is long, otherwise the end of the list
+    const list = $('feed').querySelector('.feed-list');
+    const latest = list.querySelector('.turn.latest');
+    list.scrollTop = latest ? latest.offsetTop - 8 : 0;
+  }
   setHtml($('board'), boardHtml());
   setHtml($('tray'), trayHtml());
   setHtml($('tabs'), tabsHtml());

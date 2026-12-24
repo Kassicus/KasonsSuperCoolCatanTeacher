@@ -1,17 +1,18 @@
 // The table's flow: nothing a bot does to a person's seat goes by unseen, a
-// person can always answer a bot's offer with a counter-offer, and in step
-// mode the bots never play past one turn without a click.
+// person can always answer a bot's offer with a counter-offer, the play-by-play
+// lists every move since their last turn, and in step mode the bots never play
+// past one turn without a click.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { RES, emptyHand, handSize } from '../src/engine/constants.js';
-import { currentActor } from '../src/engine/game.js';
+import { currentActor, stageOf } from '../src/engine/game.js';
 import { judgeOffer, suggestCounter } from '../src/ai/evaluate.js';
 import { advise } from '../src/coach/advisor.js';
 import { ui, SPEEDS } from '../src/ui/store.js';
-import { act, startGame, sendCounter } from '../src/ui/flow.js';
-import { setPlan } from '../src/ui/coachpanel.js';
+import { act, startGame, sendCounter, feedTitle } from '../src/ui/flow.js';
+import { setPlan, showBestMove, coachListHtml, coachFootHtml } from '../src/ui/coachpanel.js';
 
 SPEEDS.test = 1; // bots move at once
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -177,6 +178,7 @@ async function stepThrough(g, me, { turns = Infinity } = {}) {
     if (ui.step) {
       const s = ui.step;
       assert.ok(s.lines.length > 0, 'a stop with nothing to report');
+      assert.equal(s.lines, ui.feed.sections[ui.feed.sections.length - 1].lines, 'the stop reports the last turn in the play-by-play');
       for (const l of s.lines) assert.ok(typeof l.html === 'string' && !/undefined|NaN|\[object/.test(l.html), `bad recap line: ${l.html}`);
       assert.ok(s.title && !/undefined/.test(s.title));
       assert.match(s.nextLabel, /^Next: /);
@@ -224,8 +226,9 @@ test('in step mode the game stops after every bot turn until the person clicks N
   // setup goes You, Bot1, Bot2, Bot2, Bot1, You: four bot placements, four stops
   assert.deepEqual(
     stops.slice(0, 4).map((s) => s.title),
-    ["Bot1's turn", "Bot2's turn", "Bot2's turn", "Bot1's turn"]
+    ["Bot1's first village", "Bot2's first village", "Bot2's second village", "Bot1's second village"]
   );
+  assert.ok(stops.slice(4).every((s) => /^Bot\d's turn$/.test(s.title)), 'after setup every stop is a bot\'s turn');
   assert.deepEqual(
     stops.slice(0, 4).map((s) => s.next),
     ["Next: Bot2's turn", "Next: Bot2's turn", "Next: Bot1's turn", 'Next: your turn']
@@ -246,7 +249,7 @@ test('step mode also holds through the extra build phase of a five-player game',
   // bots that build in the extra phase after the person's own turn get a stop of their own
   const after = stops.filter((s) => s.title === 'After your turn');
   assert.ok(after.length > 0, 'no stop for bots building after the person\'s turn');
-  assert.ok(stops.every((s) => s.title === 'After your turn' || /^Bot\d's turn$/.test(s.title)), 'a stop with an unexpected title');
+  assert.ok(stops.every((s) => s.title === 'After your turn' || /^Bot\d's (turn|first village|second village)$/.test(s.title)), 'a stop with an unexpected title');
 });
 
 test('outside step mode the game never waits for Next', async () => {
@@ -289,4 +292,76 @@ test('a person can set a plan for their own seat, and the coach confirms it', as
 
   assert.equal(setPlan('auto', 0), true);
   assert.equal(g.players[0].plan, null);
+});
+
+// ---------------------------------------------------------------- the play-by-play
+
+test('the play-by-play lists every move since the person last finished a turn, a section for each turn', async () => {
+  const g = table(35, ['human', 'medium', 'easy'], { alerts: 'off' });
+  let mark = null; // where the log stood when the person last finished a turn
+  let checked = 0;
+  let most = 0;
+  for (let step = 0; step < 600 && g.phase !== 'over'; step++) {
+    await idle();
+    if (g.phase === 'over') break;
+    const sections = ui.feed.sections;
+    if (mark !== null) {
+      const logged = ui.log.slice(mark).filter((e) => e.html).map((e) => e.html);
+      const listed = sections.flatMap((s) => s.lines.map((l) => l.html));
+      assert.deepEqual(listed, logged, 'the play-by-play and the log disagree about what has happened since the last turn');
+      const titles = sections.map((s) => feedTitle(g, s));
+      for (const [i, s] of sections.entries()) {
+        assert.ok(s.lines.length > 0, 'an empty section');
+        assert.match(titles[i], g.phase === 'setup' ? /^(Your|Bot\d's) (first|second) village$/ : /^(Your|Bot\d's) (turn|second village)$/);
+        if (i) assert.notEqual(s.key, sections[i - 1].key, 'one turn split over two sections');
+      }
+      // (the person moves first, so nothing comes before their turn 1)
+      if (g.phase === 'play' && g.turn.n > 1 && g.turn.player === 0 && g.turn.stage === 'preroll') {
+        assert.deepEqual(titles, ["Bot1's turn", "Bot2's turn"], 'at the start of a turn, each bot\'s turn since the last one is listed in order');
+      }
+      checked++;
+      if (g.phase === 'play') most = Math.max(most, sections.length); // setup has four bot placements in a row
+    }
+    const d = ui.dialog;
+    if (d && d.type === 'offer') {
+      d.answer(false);
+      continue;
+    }
+    const a = advise(g, 0).action;
+    const action = !a || a.type === 'offer' ? { type: 'end' } : a;
+    const finishing = action.type === 'end' || stageOf(g) === 'setup-road';
+    assert.ok(act(action), `the move was refused: ${JSON.stringify(action)}`);
+    if (finishing) mark = ui.log.length;
+  }
+  assert.ok(checked > 40, `only ${checked} positions checked`);
+  assert.equal(most, 3, 'two bot turns and the person\'s own');
+});
+
+// ---------------------------------------------------------------- the coach's corner
+
+test('"Play it for me" sits in the coach\'s newest recommendation, and only while it still applies', async () => {
+  const g = table(36, ['human', 'easy'], { alerts: 'off' });
+  await idle();
+  const buttons = () => coachListHtml().split('data-act="do-advice"').length - 1;
+  assert.equal(buttons(), 0);
+  showBestMove();
+  assert.equal(buttons(), 1);
+  showBestMove();
+  assert.equal(buttons(), 1, 'an older recommendation keeps no button');
+  const html = coachListHtml();
+  assert.ok(html.lastIndexOf('data-act="do-advice"') > html.lastIndexOf('class="lead"'), 'the button belongs to the newest message');
+  assert.ok(act(advise(g, 0).action));
+  assert.equal(buttons(), 0, 'the position has moved on');
+});
+
+test('the plan picker under the coach shows the plan in force', async () => {
+  const g = table(37, ['human', 'easy'], { alerts: 'off' });
+  await idle();
+  assert.match(coachFootHtml(), /<option value="auto" selected>/);
+  setPlan('towns', 0);
+  const foot = coachFootHtml();
+  assert.match(foot, /<option value="towns" selected>/);
+  assert.equal(foot.split(' selected>').length - 1, 1);
+  for (const plan of ['auto', 'roads', 'towns', 'villages', 'charters']) assert.ok(foot.includes(`<option value="${plan}"`), plan);
+  assert.equal(g.players[0].plan, 'towns');
 });

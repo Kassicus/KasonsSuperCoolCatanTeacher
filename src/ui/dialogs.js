@@ -401,11 +401,12 @@ function helpHtml() {
       </section>
       <section>
         <h3>Following the bots</h3>
-        <p>To watch every turn at your own pace, open Settings and set the bot speed to "Step by step". The game then stops after each bot's turn, lists what that bot did, and waits until you press Next (or Enter).</p>
+        <p>"What happened", on the right, lists every move since you last finished a turn, under a heading for each player's turn. Lines that involve you are in bold. It starts again each time you end your turn; the Log tab keeps the whole game.</p>
+        <p>To watch every turn at your own pace, open Settings and set the bot speed to "Step by step". The game then stops after each bot's turn and waits until you press Next (or Enter).</p>
       </section>
       <section>
         <h3>Telling the coach your plan</h3>
-        <p>Under the coach's messages, "My plan" sets what you are going for: the Great Road, towns, new villages or charters. The coach's best move, its reviews of your moves and its comments on trade offers then all work towards that plan, and the line beneath shows what it is aiming for and which cards that still needs. A move that wins the game on the spot always comes first. "Coach decides" goes back to whatever looks strongest each turn.</p>
+        <p>Next to "Show best move", "My plan" sets what you are going for: the Great Road, towns, new villages or charters. The coach's best move, its reviews of your moves and its comments on trade offers then all work towards that plan, and the line beneath shows what it is aiming for and which cards that still needs. A move that wins the game on the spot always comes first. "Coach decides" goes back to whatever looks strongest each turn.</p>
       </section>
       <section>
         <h3>If you know the tabletop game</h3>
@@ -429,7 +430,7 @@ function settingsHtml() {
       <div class="field"><span class="field-label">Bot speed</span>${seg('speed', [['step', 'Step by step'], ['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']])}</div>
       <p class="note">${
         s.speed === 'step'
-          ? 'Step by step: the game stops after every bot turn, lists what that bot did, and waits for you to press Next (or Enter).'
+          ? 'Step by step: the game stops after every bot turn and waits for you to press Next (or Enter). What the bot did is listed under "What happened".'
           : 'Choose "Step by step" to stop after every bot turn and move on only when you press Next.'
       }</p>
       <div class="field"><span class="field-label">Pause when a bot's move affects me</span>${seg('alerts', [['all', 'Always'], ['losses', 'Losses only'], ['off', 'Never']])}</div>

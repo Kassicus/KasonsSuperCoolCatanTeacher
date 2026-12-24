@@ -118,9 +118,6 @@ function tableAct(name, data) {
     case 'step-next':
       if (ui.step) ui.step.go();
       break;
-    case 'plan':
-      setPlan(data.plan);
-      break;
     case 'quit':
       initSetup();
       leaveGame();
@@ -203,6 +200,10 @@ function onEdit(e) {
   const t = e.target;
   if (ui.screen === 'setup') {
     setupChange(t);
+    return;
+  }
+  if (t.dataset.planSelect !== undefined) {
+    setPlan(t.value);
     return;
   }
   if (t.dataset.setting) {

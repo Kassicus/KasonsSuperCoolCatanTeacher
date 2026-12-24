@@ -56,7 +56,10 @@ function line(parts, extra = {}) {
   const mine = parts.some((x) => typeof x !== 'string' && open(x.p));
   ui.log.push(entry);
   if (batch) batch.push({ html: entry.html, mine });
-  ui.recap.lines.push({ html: entry.html, mine });
+  if (ui.feed.key !== null) {
+    feedSection().lines.push({ html: entry.html, mine });
+    listed++;
+  }
 }
 
 // The headline of the last action: what happened, and what it meant for the person playing.
@@ -69,33 +72,83 @@ function summarise(lines) {
   ui.last = out.map((l) => l.html);
 }
 
-// ---------------------------------------------------------------- stepping
+// ---------------------------------------------------------------- the play-by-play
 //
-// In step mode the bots stop at the end of every turn and wait for the person
-// to press Next. `ui.recap` follows the turn in progress: what has been
-// written to the log since the person last touched the game, and whether a bot
-// wrote any of it. A "turn" here is one placement during setup, or one turn of
-// play including its extra build phase.
+// `ui.feed` lists what has happened since the person last finished a turn of
+// their own, a section for each turn, so the bots' turns can be read back in
+// order. A "turn" is one placement during setup, or one turn of play together
+// with its extra build phase.
+//
+//   key, owner   the turn in progress and whose it is
+//   after        the person has finished their own part of this turn
+//   fresh        a bot has done something this turn that the person has not clicked past
+//
+// In step mode the bots also stop at the end of every turn until Next is pressed.
 
-const newRecap = (key = null, owner = null) => ({ key, owner, lines: [], fresh: false });
+const newFeed = () => ({ sections: [], key: null, owner: null, after: false, fresh: false });
+let listed = 0; // lines added to the play-by-play so far, to tell whether a move showed anything
 const turnKey = (g) => (g.phase === 'setup' ? `s${g.setup.index}` : g.phase === 'over' ? 'over' : `t${g.turn.n}`);
 const turnOwner = (g) => (g.phase === 'setup' ? g.setup.order[g.setup.index] : g.phase === 'over' ? null : g.turn.player);
 const stepping = () => ui.settings.speed === 'step';
 
+// The section that lines written now belong to.
+function feedSection() {
+  const f = ui.feed;
+  let s = f.sections[f.sections.length - 1];
+  if (!s || s.key !== f.key || s.after !== f.after) {
+    s = { key: f.key, owner: f.owner, after: f.after, lines: [] };
+    f.sections.push(s);
+  }
+  return s;
+}
+
 function turnOf(g, p) {
   const P = g.players[p];
+  if (!P) return 'the turn';
   if (P.kind === 'human' && g.players.filter((O) => O.kind === 'human').length === 1) return 'your turn';
   return `${P.name}'s turn`;
 }
 
-// Show what the turn that just ended did, and wait for Next.
+// A section's heading: "Marlow's turn", "Your turn", "Marlow's second village"
+// during setup, or "After your turn" for what the others built once the person
+// had ended theirs.
+export function feedTitle(g, section) {
+  let t = turnOf(g, section.owner);
+  const key = String(section.key);
+  if (key[0] === 's') t = t.replace(/turn$/, Number(key.slice(1)) >= g.players.length ? 'second village' : 'first village');
+  return section.after ? `After ${t}` : t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+// The play-by-play as it was saved with a game.
+function savedFeed(saved) {
+  const feed = newFeed();
+  if (!saved || !Array.isArray(saved.sections)) return feed;
+  const players = ui.game.players.length;
+  for (const s of saved.sections) {
+    if (!s || !Array.isArray(s.lines) || !(s.owner >= 0 && s.owner < players)) continue;
+    const lines = s.lines.filter((l) => l && typeof l.html === 'string').map((l) => ({ html: l.html, mine: !!l.mine }));
+    if (lines.length) feed.sections.push({ key: String(s.key), owner: s.owner, after: !!s.after, lines });
+  }
+  if (typeof saved.key === 'string') {
+    feed.key = saved.key;
+    feed.owner = saved.owner >= 0 && saved.owner < players ? saved.owner : null;
+    feed.after = !!saved.after;
+  }
+  return feed;
+}
+
+// Step mode: the turn that just ended is on show, and the table waits for Next.
 function waitForNext() {
   const g = ui.game;
-  const done = ui.recap;
-  const title = turnOf(g, done.owner);
+  const done = ui.feed.sections[ui.feed.sections.length - 1];
   return new Promise((resolve) => {
     ui.step = {
-      title: isHuman(done.owner) ? `After ${title}` : title,
+      title: feedTitle(g, done),
+      done: done.after
+        ? 'The extra build phase is over'
+        : String(done.key)[0] === 's'
+          ? `${g.players[done.owner].name} has placed a village and a road`
+          : `${g.players[done.owner].name}'s turn is over`,
       lines: done.lines,
       nextLabel: `Next: ${turnOf(g, currentActor(g))}`,
       go: () => {
@@ -340,11 +393,16 @@ export function act(action) {
     return false;
   }
   const before = ui.settings.review ? cloneState(g) : null;
+  // a move that hands the table on: the end of a turn, or the road that completes a starting placement
+  const finishing = action.type === 'end' || stageOf(g) === 'setup-road';
   const events = dispatch(action);
   if (!events) return false;
-  // the person has seen everything up to their own move
-  ui.recap.lines = [];
-  ui.recap.fresh = false;
+  ui.feed.fresh = false; // the person has seen everything up to their own move
+  if (finishing) {
+    // the play-by-play starts again from here
+    ui.feed.sections = [];
+    ui.feed.after = true;
+  }
   if (before) {
     let note = null;
     try {
@@ -497,13 +555,13 @@ export async function pump() {
       }
       if (g.phase === 'over') break;
       const key = turnKey(g);
-      if (key !== ui.recap.key) {
+      if (key !== ui.feed.key) {
         // a turn has ended: in step mode, stop here if a bot did anything the person has not clicked past
-        if (stepping() && ui.recap.fresh && ui.recap.key !== null) {
+        if (stepping() && ui.feed.fresh && ui.feed.key !== null) {
           await waitForNext();
           if (mine !== token) break;
         }
-        ui.recap = newRecap(key, turnOwner(g));
+        Object.assign(ui.feed, { key, owner: turnOwner(g), after: false, fresh: false });
       }
       const p = currentActor(g);
       if (isHuman(p)) {
@@ -522,7 +580,7 @@ export async function pump() {
       const action = chooseBotAction(g);
       await sleep(pause(action));
       if (mine !== token) break;
-      const written = ui.recap.lines.length;
+      const shown = listed;
       if (action.type === 'offer') {
         await botOffer(p, action, mine);
         if (mine !== token) break;
@@ -530,7 +588,7 @@ export async function pump() {
         toast('A bot got stuck. Start a new game to carry on.');
         break;
       }
-      if (ui.recap.lines.length > written) ui.recap.fresh = true;
+      if (listed > shown) ui.feed.fresh = true;
       settle();
     }
   } finally {
@@ -634,7 +692,7 @@ function reset() {
   ui.refused = { key: null, sigs: [] };
   ui.notices = [];
   ui.step = null;
-  ui.recap = newRecap();
+  ui.feed = newFeed();
   ui.busy = false;
   ui.coach.unread = false;
   asked = { key: null, answers: {} };
@@ -664,6 +722,7 @@ export function resumeGame() {
   const g = save.game;
   ui.game = g;
   ui.log = Array.isArray(save.log) ? save.log : [];
+  ui.feed = savedFeed(save.feed);
   ui.coach.messages = Array.isArray(save.coach) ? save.coach.filter(keepMessage) : [];
   ui.overShown = g.phase === 'over';
   const viewer = g.players[save.viewer] && g.players[save.viewer].kind === 'human' ? save.viewer : null;
