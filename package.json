@@ -1,0 +1,14 @@
+{
+  "name": "sixfold",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Sixfold: a hex-settlement strategy trainer with AI opponents and a coach",
+  "type": "module",
+  "scripts": {
+    "start": "node server/server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
